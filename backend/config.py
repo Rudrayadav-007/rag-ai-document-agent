@@ -10,6 +10,7 @@ PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "rag-index")
 
 # Groq
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 # Tavily
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")

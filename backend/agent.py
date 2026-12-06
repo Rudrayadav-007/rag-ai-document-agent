@@ -12,18 +12,26 @@ from langgraph.checkpoint.memory import MemorySaver
 from langchain_core.runnables import RunnableConfig # <-- NEW LINE ADDED HERE
 
 # Import API keys from config
-from backend.config import GROQ_API_KEY, TAVILY_API_KEY
+from backend.config import GROQ_API_KEY, GROQ_MODEL, TAVILY_API_KEY
 from backend.vectorstore import get_retriever
 
 # --- Tools ---
-os.environ["TAVILY_API_KEY"] = TAVILY_API_KEY
-tavily = TavilySearch(max_results=3, topic="general")
+_tavily = None
+
+def _get_tavily():
+    global _tavily
+    if _tavily is None:
+        if not TAVILY_API_KEY:
+            raise RuntimeError("TAVILY_API_KEY is missing. Add it to the .env file in the project root.")
+        os.environ["TAVILY_API_KEY"] = TAVILY_API_KEY
+        _tavily = TavilySearch(max_results=3, topic="general")
+    return _tavily
 
 @tool
 def web_search_tool(query: str) -> str:
     """Up-to-date web info via Tavily"""
     try:
-        result = tavily.invoke({"query": query})
+        result = _get_tavily().invoke({"query": query})
         if isinstance(result, dict) and 'results' in result:
             formatted_results = []
             for item in result['results']:
@@ -42,7 +50,7 @@ def rag_search_tool(query: str) -> str:
     """Top-K chunks from KB (empty string if none)"""
     try:
         retriever_instance = get_retriever()
-        docs = retriever_instance.invoke(query, k=5) # Increased from 3 to 5
+        docs = retriever_instance.invoke(query)
         return "\n\n".join(d.page_content for d in docs) if docs else ""
     except Exception as e:
         return f"RAG_ERROR::{e}"
@@ -56,11 +64,16 @@ class RagJudge(BaseModel):
     sufficient: bool = Field(..., description="True if retrieved information is sufficient to answer the user's question, False otherwise.")
 
 # --- LLM instances with structured output where needed ---
-os.environ["GROQ_API_KEY"] = GROQ_API_KEY
+if GROQ_API_KEY:
+    os.environ["GROQ_API_KEY"] = GROQ_API_KEY
+else:
+    # Lets the server start; chat requests will report the missing key.
+    os.environ["GROQ_API_KEY"] = "missing-groq-api-key"
+    print("WARNING: GROQ_API_KEY is missing. Add it to the .env file in the project root.")
 
-router_llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0).with_structured_output(RouteDecision)
-judge_llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0).with_structured_output(RagJudge)
-answer_llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0.7)
+router_llm = ChatGroq(model=GROQ_MODEL, temperature=0).with_structured_output(RouteDecision, method="json_schema")
+judge_llm = ChatGroq(model=GROQ_MODEL, temperature=0).with_structured_output(RagJudge, method="json_schema")
+answer_llm = ChatGroq(model=GROQ_MODEL, temperature=0.7)
 
 # --- Shared state type ---
 class AgentState(TypedDict, total=False):
@@ -178,7 +191,6 @@ def rag_node(state: AgentState,config:RunnableConfig) -> AgentState:
             "If the information is incomplete, vague, outdated, or doesn't directly answer the question, it's NOT sufficient."
             "If it provides a clear, direct, and comprehensive answer, it IS sufficient."
             "If no relevant information was retrieved at all (e.g., 'No results found'), it is definitely NOT sufficient."
-            "\n\nRespond ONLY with a JSON object: {\"sufficient\": true/false}"
             "\n\nExample 1: Question: 'What is the capital of France?' Retrieved: 'Paris is the capital of France.' -> {\"sufficient\": true}"
             "\nExample 2: Question: 'What are the symptoms of diabetes?' Retrieved: 'Diabetes is a chronic condition.' -> {\"sufficient\": false} (Doesn't answer symptoms)"
             "\nExample 3: Question: 'How to fix error X in software Y?' Retrieved: 'No relevant information found.' -> {\"sufficient\": false}"

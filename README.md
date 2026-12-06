@@ -65,7 +65,7 @@ agentBot/
 - **Frontend**: Streamlit
 - **Backend**: FastAPI
 - **Agent Orchestration**: LangGraph
-- **LLMs & Tools**: LangChain, Groq (Llama 3)
+- **LLMs & Tools**: LangChain, Groq (`openai/gpt-oss-120b` by default; set `GROQ_MODEL` in `.env` to change)
 - **Embeddings**: sentence-transformers/all-MiniLM-L6-v2
 - **Vector Store**: Pinecone
 - **PDF Processing**: PyPDFLoader
@@ -112,15 +112,15 @@ FASTAPI_BASE_URL="http://localhost:8000"
 
 ### 1. Start the Backend (FastAPI)
 
+Run from the project root (the backend imports `backend.*`):
+
 ```bash
-cd backend
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ### 2. Start the Frontend (Streamlit)
 
 ```bash
-cd ..
 streamlit run frontend/app.py
 ```
 

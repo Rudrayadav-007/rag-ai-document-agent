@@ -1,5 +1,6 @@
 # rag_agent_app/frontend/app.py
 
+import json
 import streamlit as st
 import requests
 

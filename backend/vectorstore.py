@@ -7,39 +7,47 @@ from langchain_huggingface import HuggingFaceEmbeddings # Changed to HuggingFace
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # Import API keys from config (only Pinecone is needed here now)
-from backend.config import PINECONE_API_KEY
+from backend.config import PINECONE_API_KEY, PINECONE_ENVIRONMENT, PINECONE_INDEX_NAME, EMBED_MODEL
 
-# Set environment variables for Pinecone
-os.environ["PINECONE_API_KEY"] = PINECONE_API_KEY
+_pc = None
 
-# Initialize Pinecone client
-pc = Pinecone(api_key=PINECONE_API_KEY)
+def _get_pinecone():
+    """Create the Pinecone client on first use so the server can start without a key."""
+    global _pc
+    if _pc is None:
+        if not PINECONE_API_KEY:
+            raise RuntimeError("PINECONE_API_KEY is missing. Add it to the .env file in the project root.")
+        os.environ["PINECONE_API_KEY"] = PINECONE_API_KEY
+        _pc = Pinecone(api_key=PINECONE_API_KEY)
+    return _pc
 
 # Define Hugging Face embedding model
 # This will download the model the first time it's used.
 # The default model for HuggingFaceEmbeddings is 'sentence-transformers/all-MiniLM-L6-v2'
 # which has a dimension of 384.
-embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+embeddings = HuggingFaceEmbeddings(model_name=EMBED_MODEL)
 
 # Define Pinecone index name
-INDEX_NAME = "rag-index" # Make sure this matches your actual index name
+INDEX_NAME = PINECONE_INDEX_NAME
 
 # --- Retriever (Existing function) ---
-def get_retriever():
-    """Initializes and returns the Pinecone vector store retriever."""
-    # Ensure the index exists, create if not
+def _ensure_index():
+    pc = _get_pinecone()
     if INDEX_NAME not in pc.list_indexes().names():
         print(f"Creating new Pinecone index: {INDEX_NAME}...")
         pc.create_index(
             name=INDEX_NAME,
             dimension=384, # Changed dimension for 'sentence-transformers/all-MiniLM-L6-v2'
             metric="cosine",
-            spec=ServerlessSpec(cloud='aws', region='us-east-1') # Adjust cloud/region as per your Pinecone setup
+            spec=ServerlessSpec(cloud='aws', region=PINECONE_ENVIRONMENT)
         )
         print(f"Created new Pinecone index: {INDEX_NAME}")
-    
+
+def get_retriever():
+    """Initializes and returns the Pinecone vector store retriever."""
+    _ensure_index()
     vectorstore = PineconeVectorStore(index_name=INDEX_NAME, embedding=embeddings)
-    return vectorstore.as_retriever()
+    return vectorstore.as_retriever(search_kwargs={"k": 5})
 
 # --- Function to add documents to the vector store ---
 def add_document_to_vectorstore(text_content: str):
@@ -62,6 +70,7 @@ def add_document_to_vectorstore(text_content: str):
     print(f"Splitting document into {len(documents)} chunks for indexing...")
     
     # Get the vectorstore instance (not the retriever) to add documents
+    _ensure_index()
     vectorstore = PineconeVectorStore(index_name=INDEX_NAME, embedding=embeddings)
     
     # Add documents to the vector store

@@ -13,6 +13,7 @@ from langchain_community.document_loaders import PyPDFLoader
 
 
 from backend.agent import rag_agent
+from backend.config import GROQ_API_KEY, PINECONE_API_KEY, TAVILY_API_KEY
 from backend.vectorstore import add_document_to_vectorstore
 
 # Initialize FastAPI app
@@ -53,6 +54,11 @@ async def upload_document(file: UploadFile = File(...)):
     """
     Uploads a PDF document, extracts text, and adds it to the RAG knowledge base.
     """
+    if not PINECONE_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="PINECONE_API_KEY is missing. Add it to the .env file in the project root and restart the backend."
+        )
     if not file.filename.endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -98,7 +104,13 @@ async def upload_document(file: UploadFile = File(...)):
 @app.post("/chat/", response_model=AgentResponse)
 async def chat_with_agent(request: QueryRequest):
     trace_events_for_frontend: List[TraceEvent] = []
-    
+
+    if not GROQ_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="GROQ_API_KEY is missing. Add it to the .env file in the project root and restart the backend."
+        )
+
     try:
         # Pass enable_web_search into the config for the agent to access
         config = {
